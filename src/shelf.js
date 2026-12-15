@@ -693,7 +693,7 @@
         <div class="ag-shelf-search-wrap">
           <span class="ag-shelf-ico" style="opacity:0.6">${ICONS.search}</span>
           <input id="ag-shelf-search-input" class="ag-shelf-search-input" placeholder="搜索任务" autocomplete="off" />
-          <kbd id="ag-shelf-kbd-hint" class="ag-shelf-kbd">/</kbd>
+          <kbd id="ag-shelf-kbd-hint" class="ag-shelf-kbd">Alt+K</kbd>
           <button id="ag-shelf-clear-btn" class="ag-shelf-icon-btn ag-shelf-hidden" title="清空">
             <span class="ag-shelf-ico">${ICONS.close}</span>
           </button>
@@ -1197,14 +1197,22 @@
   }
 
   function onGlobalKeyDown(e) {
-    const tag = document.activeElement?.tagName;
-    if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'k') {
       const inp = document.getElementById('ag-shelf-search-input');
       if (inp) {
         e.preventDefault();
         inp.focus();
       }
-    } else if (e.key === 'Escape') {
+      return;
+    }
+    const active = document.activeElement;
+    const tag = active?.tagName;
+    const isEditable =
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      Boolean(active?.isContentEditable) ||
+      Boolean(active?.closest?.('[contenteditable="true"]'));
+    if (!isEditable && e.key === 'Escape') {
       closePopover();
       closeModal();
     }
