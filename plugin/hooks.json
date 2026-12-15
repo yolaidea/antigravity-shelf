@@ -1,0 +1,27 @@
+{
+  "antigravity-shelf-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/sync.mjs --hook",
+        "timeout": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/sync.mjs --hook",
+        "timeout": 15
+      }
+    ]
+  },
+  "antigravity-shelf-jump": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/jump_hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

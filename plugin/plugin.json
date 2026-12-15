@@ -1,0 +1,12 @@
+{
+  "name": "antigravity-shelf",
+  "displayName": "Antigravity Shelf",
+  "version": "1.0.0",
+  "description": "Bookmark-style task shelf for Antigravity: organize conversations into folders, search titles and brain artifacts, create tasks, jump or cite context without covering the composer.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Antigravity Shelf in the side pane",
+    "Search my past tasks about MCP configuration",
+    "Organize my recent conversations into folders"
+  ]
+}
