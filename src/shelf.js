@@ -25,6 +25,7 @@
     native: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg>',
     chevDown: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.5 6.2L8 9.8l3.5-3.6"/></svg>',
     chevRight: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.2 4.5L9.8 8l-3.6 3.5"/></svg>',
+    trash: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
   };
 
   let disposed = false;
@@ -36,6 +37,7 @@
   let searchTimer = null;
   let isComposing = false;
   let knownIdsBeforeCreate = new Set();
+  const locallyDeletedIds = new Set();
 
   const state = {
     nativeMode: false,
@@ -311,10 +313,13 @@
         }
       }
 
-      return merged.sort((a, b) => (b.updateMs || 0) - (a.updateMs || 0));
+      return merged
+        .filter((c) => !locallyDeletedIds.has(c.id))
+        .sort((a, b) => (b.updateMs || 0) - (a.updateMs || 0));
     }
 
     return [...state.remoteConvs]
+      .filter((c) => !locallyDeletedIds.has(c.id))
       .map((c) => {
         const uMs = parseTimestampMs(c.updateTime) || parseTimestampMs(c.createTime);
         const cMs = parseTimestampMs(c.createTime) || uMs;
@@ -469,6 +474,58 @@
   function closeModal() {
     const m = document.getElementById('ag-shelf-modal-backdrop');
     if (m) m.remove();
+  }
+
+  function confirmDeleteConversation(conv) {
+    closeModal();
+    const bd = document.createElement('div');
+    bd.id = 'ag-shelf-modal-backdrop';
+    bd.innerHTML = `
+      <div class="ag-shelf-modal" style="max-width:400px;">
+        <div class="ag-shelf-modal-head">
+          <span style="color:#dc2626;">永久删除对话</span>
+          <button class="ag-shelf-icon-btn" id="ag-del-close"><span class="ag-shelf-ico">${ICONS.close}</span></button>
+        </div>
+        <div style="font-size:13px;line-height:1.55;margin-bottom:14px;">
+          确定要永久删除对话「<strong>${escapeHtml(conv.title)}</strong>」吗？<br>
+          <span style="font-size:12px;opacity:0.72;">此操作不可恢复，将从本地列表与历史记录中移除。</span>
+        </div>
+        <div class="ag-shelf-btn-row" style="justify-content:flex-end;margin-bottom:0;">
+          <button class="ag-shelf-btn" id="ag-del-cancel">取消</button>
+          <button class="ag-shelf-btn" id="ag-del-ok" style="background:#dc2626;color:#ffffff;border-color:#dc2626;">确认永久删除</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bd);
+    bd.onclick = (e) => {
+      if (e.target === bd) closeModal();
+    };
+    document.getElementById('ag-del-close').onclick = closeModal;
+    document.getElementById('ag-del-cancel').onclick = closeModal;
+    document.getElementById('ag-del-ok').onclick = async () => {
+      closeModal();
+      locallyDeletedIds.add(conv.id);
+      if (state.bookmarks.assignments[conv.id]) {
+        delete state.bookmarks.assignments[conv.id];
+        await persistBookmarks();
+      }
+      state.remoteConvs = state.remoteConvs.filter((c) => c.id !== conv.id);
+      renderBody();
+      if (!state.bridgeOnline) {
+        showToast('已从本地视图移除（未连桥接服务，远端保留）');
+        return;
+      }
+      try {
+        const r = await fetch(`${BRIDGE_BASE}/api/conversations/${encodeURIComponent(conv.id)}/delete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmed: true }),
+        });
+        const j = await r.json();
+        showToast(j.deleted ? '已永久删除该对话' : '已移除，下轮自动同步删除');
+      } catch {
+        showToast('删除请求失败，已从当前视图隐藏');
+      }
+    };
   }
 
   function openPromptModal(title, defaultVal, onSubmit) {
@@ -888,6 +945,19 @@
 
     const ops = document.createElement('div');
     ops.className = 'ag-shelf-row-ops';
+
+    if (isRecent) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'ag-shelf-icon-btn';
+      delBtn.title = '删除对话';
+      delBtn.innerHTML = `<span class="ag-shelf-ico">${ICONS.trash}</span>`;
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        confirmDeleteConversation(conv);
+      };
+      ops.appendChild(delBtn);
+    }
+
     const moreBtn = document.createElement('button');
     moreBtn.className = 'ag-shelf-icon-btn';
     moreBtn.title = '快速归类与详情';
@@ -914,6 +984,11 @@
                 await navigator.clipboard.writeText(conv.id);
                 showToast('已复制任务 ID');
               },
+            },
+            {
+              label: '永久删除对话',
+              danger: true,
+              onClick: () => confirmDeleteConversation(conv),
             },
           ],
         },

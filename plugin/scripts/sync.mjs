@@ -14,6 +14,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const CACHE_PATH = path.join(DATA_DIR, 'conversations_cache.json');
 const BOOKMARKS_PATH = path.join(DATA_DIR, 'bookmarks.json');
 const PENDING_PATH = path.join(DATA_DIR, 'pending_updates.json');
+const PENDING_DELETES_PATH = path.join(DATA_DIR, 'pending_deletes.json');
 const SYNC_META_PATH = path.join(DATA_DIR, 'sync_meta.json');
 
 const DEFAULT_CATEGORIES = [
@@ -26,6 +27,7 @@ const ALLOWED_METHODS = new Set([
   'ListConversations',
   'GetConversation',
   'UpdateConversation',
+  'DeleteConversation',
 ]);
 
 function atomicWriteJson(filePath, data) {
@@ -151,6 +153,20 @@ async function main() {
     console.error('Missing ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN.');
     process.exit(1);
   }
+
+  // 0. Process pending permanent deletions confirmed by user
+  const pendingDel = readJsonSafe(PENDING_DELETES_PATH, { ids: [] });
+  const delIds = Array.isArray(pendingDel?.ids) ? pendingDel.ids : [];
+  const remainDel = [];
+  for (const convId of delIds) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(convId)) continue;
+    try {
+      await callConversationApi(addr, token, 'DeleteConversation', { conversationId: convId });
+    } catch {
+      remainDel.push(convId);
+    }
+  }
+  atomicWriteJson(PENDING_DELETES_PATH, { ids: remainDel });
 
   const pending = readJsonSafe(PENDING_PATH, { updates: {} });
   const pendingMap = pending?.updates && typeof pending.updates === 'object' ? { ...pending.updates } : {};

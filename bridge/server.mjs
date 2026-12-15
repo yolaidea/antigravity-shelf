@@ -11,6 +11,7 @@ const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
 const CACHE_PATH = path.join(DATA_DIR, 'conversations_cache.json');
 const BOOKMARKS_PATH = path.join(DATA_DIR, 'bookmarks.json');
 const PENDING_PATH = path.join(DATA_DIR, 'pending_updates.json');
+const PENDING_DELETES_PATH = path.join(DATA_DIR, 'pending_deletes.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -26,6 +27,7 @@ const ALLOWED_METHODS = new Set([
   'ListConversations',
   'GetConversation',
   'UpdateConversation',
+  'DeleteConversation',
 ]);
 
 function readJsonSafe(filePath, fallback) {
@@ -153,6 +155,25 @@ async function tryDirectUpdateConversation(convId, annotations) {
       'x-antigravity-csrf-token': token,
     },
     body: JSON.stringify({ conversationId: convId, annotations }),
+  });
+  return resp.ok;
+}
+
+async function tryDirectDeleteConversation(convId) {
+  const addr = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const token = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  if (!addr || !token) return false;
+  const method = 'DeleteConversation';
+  if (!ALLOWED_METHODS.has(method)) return false;
+
+  const resp = await fetch(`http://${addr}/product.v1.ConversationService/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Connect-Protocol-Version': '1',
+      'x-antigravity-csrf-token': token,
+    },
+    body: JSON.stringify({ conversationId: convId }),
   });
   return resp.ok;
 }
@@ -302,6 +323,52 @@ const server = http.createServer(async (req, res) => {
         synced,
         pendingCount: Object.keys(updates).length,
       });
+      return;
+    }
+
+    const deleteMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/delete$/);
+    if (req.method === 'POST' && deleteMatch) {
+      const convId = decodeURIComponent(deleteMatch[1]);
+      if (!isValidConvId(convId)) {
+        sendJson(res, 400, { error: 'Invalid conversationId' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      if (body?.confirmed !== true) {
+        sendJson(res, 400, { error: 'Deletion requires confirmed: true' });
+        return;
+      }
+
+      const cache = readJsonSafe(CACHE_PATH, { version: 1, syncedAt: null, conversations: [] });
+      const list = Array.isArray(cache.conversations) ? cache.conversations : [];
+      const nextList = list.filter((c) => c.id !== convId);
+      if (nextList.length !== list.length) {
+        atomicWriteJson(CACHE_PATH, { ...cache, conversations: nextList });
+      }
+
+      if (fs.existsSync(BOOKMARKS_PATH)) {
+        const bm = readJsonSafe(BOOKMARKS_PATH, { version: 1, folders: [], assignments: {} });
+        if (bm.assignments && bm.assignments[convId]) {
+          delete bm.assignments[convId];
+          atomicWriteJson(BOOKMARKS_PATH, bm);
+        }
+      }
+
+      let deleted = false;
+      try {
+        deleted = await tryDirectDeleteConversation(convId);
+      } catch {
+        deleted = false;
+      }
+
+      if (!deleted) {
+        const pd = readJsonSafe(PENDING_DELETES_PATH, { ids: [] });
+        const ids = Array.isArray(pd?.ids) ? pd.ids : [];
+        if (!ids.includes(convId)) ids.push(convId);
+        atomicWriteJson(PENDING_DELETES_PATH, { ids });
+      }
+
+      sendJson(res, 200, { ok: true, deleted });
       return;
     }
 
