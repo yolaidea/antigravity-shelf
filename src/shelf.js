@@ -1043,8 +1043,7 @@
       <span class="ag-shelf-sec-left">
         <span class="ag-shelf-ico">${state.recentCollapsed ? ICONS.chevRight : ICONS.chevDown}</span>
         <span>最近</span>
-      </span>
-      <span class="ag-shelf-live-dot"></span>`;
+      </span>`;
     recentHead.onclick = () => {
       state.recentCollapsed = !state.recentCollapsed;
       localStorage.setItem(RECENT_COLLAPSED_KEY, state.recentCollapsed ? '1' : '0');
