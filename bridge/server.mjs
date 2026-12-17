@@ -71,6 +71,162 @@ function countBrainFiles(convId) {
   }
 }
 
+// Incremental in-memory index keyed by file path -> { mtimeMs, entries: [{ kind, label, text, lower }] }
+const contentIndexCache = new Map();
+
+function normalizePlainText(raw) {
+  if (typeof raw === 'string') {
+    return raw
+      .replace(/<\/?(?:USER_REQUEST|ADDITIONAL_METADATA)>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  if (Array.isArray(raw)) {
+    return raw
+      .map((part) => (typeof part === 'string' ? part : part?.text || part?.content || ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return '';
+}
+
+function getCachedFileEntries(filePath, parserFn) {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size > 8 * 1024 * 1024) return [];
+    const cached = contentIndexCache.get(filePath);
+    if (cached && cached.mtimeMs === st.mtimeMs) {
+      return cached.entries;
+    }
+    const entries = parserFn(filePath);
+    contentIndexCache.set(filePath, { mtimeMs: st.mtimeMs, entries });
+    return entries;
+  } catch {
+    contentIndexCache.delete(filePath);
+    return [];
+  }
+}
+
+function parseTranscriptFile(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8');
+  const lines = raw.split(/\r?\n/);
+  const entries = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let obj;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!obj || typeof obj !== 'object') continue;
+    const src = String(obj.source || '');
+    const typ = String(obj.type || '');
+    let label = '';
+    if (typ === 'USER_INPUT' || src.startsWith('USER')) {
+      label = '我的消息';
+    } else if (typ === 'PLANNER_RESPONSE' && obj.content) {
+      label = 'AI 回复';
+    } else {
+      continue;
+    }
+    const text = normalizePlainText(obj.content);
+    if (!text) continue;
+    entries.push({ kind: 'transcript', label, text, lower: text.toLowerCase() });
+  }
+  return entries;
+}
+
+function parseMarkdownFile(filePath) {
+  const label = path.basename(filePath);
+  const text = normalizePlainText(fs.readFileSync(filePath, 'utf8'));
+  if (!text) return [];
+  return [{ kind: 'brain', label, text, lower: text.toLowerCase() }];
+}
+
+function buildSnippet(text, lower, firstTerm) {
+  const idx = lower.indexOf(firstTerm);
+  if (idx === -1) return text.slice(0, 110);
+  const start = Math.max(0, idx - 36);
+  const end = Math.min(text.length, idx + firstTerm.length + 74);
+  return (start > 0 ? '...' : '') + text.slice(start, end) + (end < text.length ? '...' : '');
+}
+
+function searchConversationsContent(query, scope = 'all') {
+  const hits = {};
+  const terms = String(query || '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (terms.length === 0 || !fs.existsSync(BRAIN_DIR)) return hits;
+
+  const dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true });
+  for (const d of dirs) {
+    if (!d.isDirectory() || !isValidConvId(d.name)) continue;
+    const convDir = path.join(BRAIN_DIR, d.name);
+    const convEntries = [];
+
+    if (scope === 'all' || scope === 'transcript') {
+      const tPath = path.join(convDir, '.system_generated', 'logs', 'transcript.jsonl');
+      if (fs.existsSync(tPath)) {
+        convEntries.push(...getCachedFileEntries(tPath, parseTranscriptFile));
+      }
+    }
+
+    if (scope === 'all' || scope === 'brain') {
+      try {
+        const files = fs.readdirSync(convDir, { withFileTypes: true });
+        for (const f of files) {
+          if (!f.isFile() || !f.name.toLowerCase().endsWith('.md')) continue;
+          const mPath = path.join(convDir, f.name);
+          convEntries.push(...getCachedFileEntries(mPath, parseMarkdownFile));
+        }
+      } catch {
+        // skip
+      }
+    }
+
+    if (convEntries.length === 0) continue;
+
+    const convHits = [];
+    // Prefer single-entry match for all terms
+    for (const entry of convEntries) {
+      if (terms.every((t) => entry.lower.includes(t))) {
+        const anchor = terms.find((t) => entry.lower.includes(t)) || terms[0];
+        convHits.push({
+          kind: entry.kind,
+          file: entry.label,
+          snippet: buildSnippet(entry.text, entry.lower, anchor),
+        });
+        if (convHits.length >= 3) break;
+      }
+    }
+
+    // Fallback: multi-term match across entries in the same conversation
+    if (convHits.length === 0 && terms.length > 1) {
+      const allPresent = terms.every((t) => convEntries.some((e) => e.lower.includes(t)));
+      if (allPresent) {
+        const firstMatch = convEntries.find((e) => e.lower.includes(terms[0]));
+        if (firstMatch) {
+          convHits.push({
+            kind: firstMatch.kind,
+            file: firstMatch.label,
+            snippet: buildSnippet(firstMatch.text, firstMatch.lower, terms[0]),
+          });
+        }
+      }
+    }
+
+    if (convHits.length > 0) {
+      hits[d.name] = convHits;
+    }
+  }
+  return hits;
+}
+
 function sanitizeBookmarks(raw) {
   const defaultColorMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.name, c.color]));
   const folders = Array.isArray(raw?.folders)
@@ -372,46 +528,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && pathname === '/api/search-brain') {
+    if (req.method === 'GET' && (pathname === '/api/search-content' || pathname === '/api/search-brain')) {
       const q = (url.searchParams.get('q') || '').trim();
-      const hits = {};
-      if (q && fs.existsSync(BRAIN_DIR)) {
-        const qLower = q.toLowerCase();
-        const dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true });
-        for (const d of dirs) {
-          if (!d.isDirectory() || !isValidConvId(d.name)) continue;
-          const convDir = path.join(BRAIN_DIR, d.name);
-          let files;
-          try {
-            files = fs.readdirSync(convDir, { withFileTypes: true });
-          } catch {
-            continue;
-          }
-          for (const f of files) {
-            if (!f.isFile() || !f.name.toLowerCase().endsWith('.md')) continue;
-            const fullPath = path.join(convDir, f.name);
-            try {
-              const st = fs.statSync(fullPath);
-              if (st.size > 2 * 1024 * 1024) continue;
-              const content = fs.readFileSync(fullPath, 'utf8');
-              const idx = content.toLowerCase().indexOf(qLower);
-              if (idx !== -1) {
-                const start = Math.max(0, idx - 45);
-                const end = Math.min(content.length, idx + q.length + 75);
-                const snippet = content.slice(start, end).replace(/\s+/g, ' ').trim();
-                if (!hits[d.name]) hits[d.name] = [];
-                hits[d.name].push({
-                  file: f.name,
-                  snippet: (start > 0 ? '...' : '') + snippet + (end < content.length ? '...' : ''),
-                });
-              }
-            } catch {
-              // skip
-            }
-          }
-        }
-      }
-      sendJson(res, 200, { query: q, hits });
+      const defaultScope = pathname === '/api/search-brain' ? 'brain' : 'all';
+      const scope = url.searchParams.get('scope') || defaultScope;
+      const hits = searchConversationsContent(q, scope);
+      sendJson(res, 200, { query: q, scope, hits });
       return;
     }
 

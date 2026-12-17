@@ -35,9 +35,15 @@
   let domObserver = null;
   let pollTimer = null;
   let searchTimer = null;
+  let hoverCardTimer = null;
+  let hoverCardHideTimer = null;
+  let hoverCardConvId = null;
   let isComposing = false;
   let knownIdsBeforeCreate = new Set();
   const locallyDeletedIds = new Set();
+  const prevRunningIds = new Set();
+  const recentFinishedMap = new Map();
+  const DONE_DOT_TTL_MS = 3 * 60 * 1000;
 
   const state = {
     nativeMode: false,
@@ -47,8 +53,8 @@
     searchFocused: false,
     searchQuery: '',
     searchFilter: 'all', // 'all' | 'brain' | 'archived' | 'pinned'
-    searchBrain: false,
-    brainHits: {},
+    searchContent: true,
+    contentHits: {},
     searchHistory: loadSearchHistory(),
     kbIndex: -1,
     bookmarks: loadLocalBookmarks(),
@@ -70,12 +76,19 @@
     } catch {}
   }
 
+  function saveSearchHistory(arr) {
+    state.searchHistory = arr.slice(0, 8);
+    try {
+      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(state.searchHistory));
+    } catch {}
+  }
+
   function loadSearchHistory() {
     try {
       const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        return Array.isArray(arr) ? arr.slice(0, 5) : [];
+        return Array.isArray(arr) ? arr.slice(0, 8) : [];
       }
     } catch {}
     return [];
@@ -84,10 +97,17 @@
   function recordSearchHistory(term) {
     const t = String(term || '').trim();
     if (!t || t.length < 2) return;
-    state.searchHistory = [t, ...state.searchHistory.filter((x) => x !== t)].slice(0, 5);
-    try {
-      localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(state.searchHistory));
-    } catch {}
+    saveSearchHistory([t, ...state.searchHistory.filter((x) => x !== t)]);
+  }
+
+  function removeSearchHistoryItem(term) {
+    saveSearchHistory(state.searchHistory.filter((x) => x !== term));
+    renderHeaderControls();
+  }
+
+  function clearSearchHistory() {
+    saveSearchHistory([]);
+    renderHeaderControls();
   }
 
   function escapeHtml(str) {
@@ -223,15 +243,35 @@
     }
   }
 
+  function resolveSelectedId(st) {
+    const fromRedux =
+      st?.conversation?.convoState?.cascadeId ||
+      st?.conversation?.activeCascadeId ||
+      st?.conversation?.cascadeId ||
+      null;
+    if (fromRedux) return fromRedux;
+    const m = String(window.location.pathname || '').match(/\/c\/([a-zA-Z0-9_-]+)/);
+    if (m) return m[1];
+    const activeLink =
+      document.querySelector('[data-testid="conversation-row-sidebar"] a[aria-current="page"]') ||
+      document.querySelector('[data-testid="conversation-row-sidebar"][data-selected="true"] a[href^="/c/"]');
+    const href = activeLink?.getAttribute('href') || '';
+    const m2 = href.match(/\/c\/([a-zA-Z0-9_-]+)/);
+    return m2 ? m2[1] : null;
+  }
+
   function readReduxLiveState() {
     if (!cachedStore) discoverFibers();
     const list = [];
     let loaded = false;
-    if (!cachedStore) return { loaded: false, list };
+    if (!cachedStore) {
+      state.selectedId = resolveSelectedId(null);
+      return { loaded: false, list };
+    }
 
     try {
       const st = cachedStore.getState() || {};
-      state.selectedId = st?.conversation?.convoState?.cascadeId || null;
+      state.selectedId = resolveSelectedId(st);
       const ts = st.trajectorySummaries;
       if (ts && typeof ts === 'object') {
         const summaries = ts.summaries && typeof ts.summaries === 'object' ? ts.summaries : {};
@@ -712,20 +752,20 @@
     renderBody();
   }
 
-  async function triggerSearchQuery() {
+  async function triggerSearchQuery(options = {}) {
     const q = state.searchQuery.trim();
     state.kbIndex = -1;
-    if (q && state.searchBrain && state.bridgeOnline) {
+    if (q && state.searchContent && state.bridgeOnline) {
       try {
-        const r = await fetch(`${BRIDGE_BASE}/api/search-brain?q=${encodeURIComponent(q)}`);
-        state.brainHits = (await r.json()).hits || {};
+        const r = await fetch(`${BRIDGE_BASE}/api/search-content?q=${encodeURIComponent(q)}`);
+        state.contentHits = (await r.json()).hits || {};
       } catch {
-        state.brainHits = {};
+        state.contentHits = {};
       }
     } else {
-      state.brainHits = {};
+      state.contentHits = {};
     }
-    if (q) recordSearchHistory(q);
+    if (q && options.recordHistory) recordSearchHistory(q);
     renderHeaderControls();
     renderBody();
   }
@@ -765,8 +805,9 @@
           <button class="ag-shelf-pill" data-f="brain">有产物</button>
           <button class="ag-shelf-pill" data-f="pinned">重点</button>
           <button class="ag-shelf-pill" data-f="archived">已归档</button>
-          <button class="ag-shelf-pill" id="ag-shelf-brain-pill">搜 brain/</button>
+          <button class="ag-shelf-pill" id="ag-shelf-brain-pill" title="搜索聊天记录与 brain/ 产物内容">搜内容</button>
         </div>
+        <div id="ag-shelf-bridge-hint" class="ag-shelf-bridge-hint ag-shelf-hidden">桥接服务未连接（仅搜标题，启动 bridge 后可搜对话内容）</div>
         <div id="ag-shelf-hist-row" class="ag-shelf-history ag-shelf-hidden"></div>
       </div>`;
 
@@ -798,6 +839,9 @@
       renderHeaderControls();
     });
     inp.addEventListener('blur', () => {
+      if (state.searchQuery.trim()) {
+        recordSearchHistory(state.searchQuery);
+      }
       setTimeout(() => {
         const hdr = document.getElementById('ag-shelf-header');
         if (!hdr || !hdr.contains(document.activeElement)) {
@@ -816,6 +860,10 @@
         rows.forEach((r, i) => r.classList.toggle('kb-focus', i === state.kbIndex));
         rows[state.kbIndex]?.scrollIntoView({ block: 'nearest' });
       } else if (e.key === 'Enter' && !isComposing) {
+        if (state.searchQuery.trim()) {
+          recordSearchHistory(state.searchQuery);
+          renderHeaderControls();
+        }
         const rows = Array.from(document.querySelectorAll('#ag-shelf-body .ag-shelf-task-row'));
         const target = rows[state.kbIndex] || rows[0];
         if (target && target.dataset.cid) {
@@ -826,7 +874,7 @@
         if (state.searchQuery) {
           inp.value = '';
           state.searchQuery = '';
-          state.brainHits = {};
+          state.contentHits = {};
           triggerSearchQuery();
         } else {
           state.searchFocused = false;
@@ -839,7 +887,7 @@
     document.getElementById('ag-shelf-clear-btn').onclick = () => {
       inp.value = '';
       state.searchQuery = '';
-      state.brainHits = {};
+      state.contentHits = {};
       triggerSearchQuery();
       inp.focus();
     };
@@ -860,11 +908,97 @@
     });
 
     document.getElementById('ag-shelf-brain-pill').onclick = () => {
-      state.searchBrain = !state.searchBrain;
+      state.searchContent = !state.searchContent;
       triggerSearchQuery();
     };
 
     return root;
+  }
+
+  function hideHoverCardNow() {
+    clearTimeout(hoverCardTimer);
+    clearTimeout(hoverCardHideTimer);
+    hoverCardConvId = null;
+    const card = document.getElementById('ag-shelf-hover-card');
+    if (card) card.remove();
+  }
+
+  function scheduleHideHoverCard() {
+    clearTimeout(hoverCardTimer);
+    clearTimeout(hoverCardHideTimer);
+    hoverCardHideTimer = setTimeout(() => {
+      hideHoverCardNow();
+    }, 90);
+  }
+
+  function showHoverCard(rowEl, conv) {
+    clearTimeout(hoverCardHideTimer);
+    const old = document.getElementById('ag-shelf-hover-card');
+    if (old && hoverCardConvId === conv.id) return;
+    if (old) old.remove();
+    hoverCardConvId = conv.id;
+
+    const root = document.getElementById('ag-shelf-root');
+    const rowRect = rowEl.getBoundingClientRect();
+    const rootRect = root ? root.getBoundingClientRect() : rowRect;
+
+    const fid = state.bookmarks.assignments?.[conv.id];
+    const folder = fid ? (state.bookmarks.folders || []).find((f) => f.id === fid) : null;
+    const folderLabel = folder ? folder.name : '未归类（最近会话）';
+
+    const updMs = conv.updateMs || parseTimestampMs(conv.updateTime);
+    const clockStr = updMs ? formatClock(updMs) : '';
+    const relStr = updMs ? formatRelativeTime(updMs) : '';
+    const timeText = clockStr ? `已更新 ${clockStr}${relStr ? ` (${relStr})` : ''}` : '暂无更新时间';
+
+    const card = document.createElement('div');
+    card.id = 'ag-shelf-hover-card';
+    card.innerHTML = `
+      <div class="ag-shelf-hc-title">${escapeHtml(conv.title)}</div>
+      <div class="ag-shelf-hc-meta">
+        <span class="ag-shelf-ico">${ICONS.folder}</span>
+        <span>${escapeHtml(folderLabel)}</span>
+      </div>
+      <div class="ag-shelf-hc-meta">
+        <span class="ag-shelf-ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8v3.4l2.2 1.3" stroke-linecap="round"/></svg></span>
+        <span>${escapeHtml(timeText)}</span>
+      </div>`;
+
+    document.body.appendChild(card);
+    const cardRect = card.getBoundingClientRect();
+    const leftPos = Math.min(window.innerWidth - cardRect.width - 12, rootRect.right + 10);
+    const topPos = Math.max(10, Math.min(window.innerHeight - cardRect.height - 12, rowRect.top - 4));
+    card.style.left = `${leftPos}px`;
+    card.style.top = `${topPos}px`;
+  }
+
+  function locateConversationInShelf(convId) {
+    if (!convId) return;
+    const fid = state.bookmarks.assignments?.[convId];
+    if (fid) {
+      const folder = (state.bookmarks.folders || []).find((f) => f.id === fid);
+      if (folder && folder.collapsed) {
+        folder.collapsed = false;
+        persistBookmarks();
+      }
+    } else {
+      if (state.recentCollapsed) {
+        state.recentCollapsed = false;
+        localStorage.setItem(RECENT_COLLAPSED_KEY, '0');
+      }
+      const all = getMergedConversations().filter((c) => !c.archived);
+      const idx = all.findIndex((c) => c.id === convId);
+      if (idx >= state.recentLimit) {
+        state.recentLimit = idx + 3;
+      }
+    }
+    renderBody();
+    const target = document.querySelector(`#ag-shelf-body .ag-shelf-task-row[data-cid="${CSS.escape(convId)}"]`);
+    if (target) {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.classList.add('locate-flash');
+      setTimeout(() => target.classList.remove('locate-flash'), 1200);
+    }
   }
 
   function renderHeaderControls() {
@@ -872,16 +1006,22 @@
     const clearBtn = document.getElementById('ag-shelf-clear-btn');
     const nativeBtn = document.getElementById('ag-shelf-native-btn');
     const brainPill = document.getElementById('ag-shelf-brain-pill');
+    const bridgeHint = document.getElementById('ag-shelf-bridge-hint');
     const histRow = document.getElementById('ag-shelf-hist-row');
     if (!ext) return;
 
-    const showExt = !state.nativeMode && (state.searchFocused || Boolean(state.searchQuery.trim()) || state.searchFilter !== 'all' || state.searchBrain);
+    const showExt =
+      !state.nativeMode &&
+      (state.searchFocused || Boolean(state.searchQuery.trim()) || state.searchFilter !== 'all');
     ext.classList.toggle('ag-shelf-hidden', !showExt);
     const kbdHint = document.getElementById('ag-shelf-kbd-hint');
     if (kbdHint) kbdHint.classList.toggle('ag-shelf-hidden', Boolean(state.searchQuery) || state.searchFocused);
     clearBtn.classList.toggle('ag-shelf-hidden', !state.searchQuery);
     nativeBtn.classList.toggle('active', state.nativeMode);
-    brainPill.classList.toggle('active', state.searchBrain);
+    brainPill.classList.toggle('active', state.searchContent);
+    if (bridgeHint) {
+      bridgeHint.classList.toggle('ag-shelf-hidden', !(showExt && state.searchContent && !state.bridgeOnline));
+    }
 
     document.querySelectorAll('#ag-shelf-pills .ag-shelf-pill[data-f]').forEach((btn) => {
       btn.classList.toggle('active', state.searchFilter === btn.dataset.f);
@@ -891,17 +1031,42 @@
       histRow.classList.remove('ag-shelf-hidden');
       histRow.innerHTML = '<span>最近:</span>';
       for (const h of state.searchHistory) {
-        const chip = document.createElement('button');
+        const chip = document.createElement('span');
         chip.className = 'ag-shelf-hist-chip';
-        chip.textContent = h;
-        chip.onclick = () => {
+
+        const textBtn = document.createElement('button');
+        textBtn.className = 'ag-shelf-hist-text';
+        textBtn.textContent = h;
+        textBtn.onclick = (e) => {
+          e.stopPropagation();
           const inp = document.getElementById('ag-shelf-search-input');
           inp.value = h;
           state.searchQuery = h;
-          triggerSearchQuery();
+          triggerSearchQuery({ recordHistory: true });
         };
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'ag-shelf-hist-del';
+        delBtn.title = '删除此记录';
+        delBtn.textContent = '×';
+        delBtn.onmousedown = (e) => e.preventDefault();
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          removeSearchHistoryItem(h);
+        };
+
+        chip.append(textBtn, delBtn);
         histRow.appendChild(chip);
       }
+      const clearAllBtn = document.createElement('button');
+      clearAllBtn.className = 'ag-shelf-hist-clear';
+      clearAllBtn.textContent = '清空';
+      clearAllBtn.onmousedown = (e) => e.preventDefault();
+      clearAllBtn.onclick = (e) => {
+        e.stopPropagation();
+        clearSearchHistory();
+      };
+      histRow.appendChild(clearAllBtn);
     } else {
       histRow.classList.add('ag-shelf-hidden');
     }
@@ -917,25 +1082,48 @@
 
     row.ondragstart = (e) => {
       e.stopPropagation();
+      hideHoverCardNow();
       e.dataTransfer.setData('application/x-ag-shelf-task', conv.id);
       e.dataTransfer.setData('text/plain', conv.id);
     };
-    row.onclick = () => navigateToConversation(conv.id);
+    row.onclick = () => {
+      hideHoverCardNow();
+      if (state.searchQuery.trim()) {
+        recordSearchHistory(state.searchQuery);
+        renderHeaderControls();
+      }
+      navigateToConversation(conv.id);
+    };
+    row.addEventListener('mouseenter', () => {
+      clearTimeout(hoverCardHideTimer);
+      clearTimeout(hoverCardTimer);
+      hoverCardTimer = setTimeout(() => {
+        showHoverCard(row, conv);
+      }, 420);
+    });
+    row.addEventListener('mouseleave', () => {
+      scheduleHideHoverCard();
+    });
 
     const title = document.createElement('span');
     title.className = 'ag-shelf-title';
     title.innerHTML = highlightText(conv.title, terms);
     row.appendChild(title);
 
-    const startHint = conv.createdMs ? `开始于 ${formatRelativeTime(conv.createdMs)} (${formatClock(conv.createdMs)})` : '';
-    const updHint = conv.updateMs ? `最近更新 ${formatRelativeTime(conv.updateMs)} (${formatClock(conv.updateMs)})` : '';
-    row.title = [conv.title, startHint, updHint].filter(Boolean).join(' · ');
-
     if (conv.running) {
-      const dot = document.createElement('span');
-      dot.className = 'ag-shelf-running-dot';
-      dot.title = '运行中';
-      row.appendChild(dot);
+      const spin = document.createElement('span');
+      spin.className = 'ag-shelf-running-grid';
+      spin.title = '运行中';
+      spin.innerHTML = '<i></i><i></i><i></i><i></i>';
+      row.appendChild(spin);
+    } else if (
+      recentFinishedMap.has(conv.id) &&
+      Date.now() - recentFinishedMap.get(conv.id) < DONE_DOT_TTL_MS
+    ) {
+      const done = document.createElement('span');
+      done.className = 'ag-shelf-done-dot';
+      done.title = '刚刚运行完成';
+      row.appendChild(done);
     } else {
       const dt = document.createElement('span');
       dt.className = 'ag-shelf-date';
@@ -1013,6 +1201,21 @@
     }
 
     const allConvs = getMergedConversations();
+    const nowMs = Date.now();
+    for (const c of allConvs) {
+      if (c.running) {
+        prevRunningIds.add(c.id);
+        recentFinishedMap.delete(c.id);
+      } else if (prevRunningIds.has(c.id)) {
+        prevRunningIds.delete(c.id);
+        recentFinishedMap.set(c.id, nowMs);
+        setTimeout(() => {
+          if (!disposed) renderBody();
+        }, DONE_DOT_TTL_MS + 200);
+      } else if (recentFinishedMap.has(c.id) && nowMs - recentFinishedMap.get(c.id) >= DONE_DOT_TTL_MS) {
+        recentFinishedMap.delete(c.id);
+      }
+    }
     autoAssignByTagsAndPending(allConvs);
 
     const q = state.searchQuery.trim().toLowerCase();
@@ -1027,8 +1230,8 @@
       if (terms.length > 0) {
         const hay = `${c.title || ''} ${c.summary || ''} ${c.id} ${(c.tags || []).join(' ')}`.toLowerCase();
         const metaMatch = terms.every((t) => hay.includes(t));
-        const brainMatch = state.searchBrain && Boolean(state.brainHits[c.id]?.length);
-        if (!metaMatch && !brainMatch) return false;
+        const contentMatch = state.searchContent && Boolean(state.contentHits[c.id]?.length);
+        if (!metaMatch && !contentMatch) return false;
       }
       return true;
     });
@@ -1056,11 +1259,11 @@
       const visibleRecent = recentPool.slice(0, state.recentLimit);
       for (const c of visibleRecent) {
         body.appendChild(buildTaskRow(c, true, terms));
-        if (q && state.searchBrain && state.brainHits[c.id]?.length) {
+        if (q && state.searchContent && state.contentHits[c.id]?.length) {
           const hit = document.createElement('div');
           hit.className = 'ag-shelf-hit-sub';
-          hit.innerHTML = `<strong>${escapeHtml(state.brainHits[c.id][0].file)}</strong>: ${highlightText(
-            state.brainHits[c.id][0].snippet,
+          hit.innerHTML = `<strong>${escapeHtml(state.contentHits[c.id][0].file)}</strong>: ${highlightText(
+            state.contentHits[c.id][0].snippet,
             terms
           )}`;
           body.appendChild(hit);
@@ -1255,11 +1458,11 @@
         kidsWrap.className = 'ag-shelf-folder-children';
         for (const c of folderTasks) {
           kidsWrap.appendChild(buildTaskRow(c, false, terms));
-          if (q && state.searchBrain && state.brainHits[c.id]?.length) {
+          if (q && state.searchContent && state.contentHits[c.id]?.length) {
             const hit = document.createElement('div');
             hit.className = 'ag-shelf-hit-sub';
-            hit.innerHTML = `<strong>${escapeHtml(state.brainHits[c.id][0].file)}</strong>: ${highlightText(
-              state.brainHits[c.id][0].snippet,
+            hit.innerHTML = `<strong>${escapeHtml(state.contentHits[c.id][0].file)}</strong>: ${highlightText(
+              state.contentHits[c.id][0].snippet,
               terms
             )}`;
             kidsWrap.appendChild(hit);
@@ -1325,6 +1528,7 @@
     if (domObserver) try { domObserver.disconnect(); } catch {}
     if (pollTimer) clearInterval(pollTimer);
     clearTimeout(searchTimer);
+    hideHoverCardNow();
     document.removeEventListener('keydown', onGlobalKeyDown);
     closePopover();
     closeModal();
