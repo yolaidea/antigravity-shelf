@@ -3,10 +3,89 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $codexUserDir = Join-Path $env:USERPROFILE ".gemini\antigravity\codex-theme\user"
 $pluginDir = Join-Path $env:USERPROFILE ".gemini\config\plugins\antigravity-shelf"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-if (-not (Test-Path $codexUserDir)) {
+if (-not (Test-Path -LiteralPath $codexUserDir)) {
     Write-Error "Cannot find antigravity-codex-theme user directory: $codexUserDir"
     exit 1
+}
+
+function Write-Utf8NoBom {
+    param(
+        [string]$Path,
+        [string]$Content
+    )
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+
+function Read-Utf8Text {
+    param([string]$Path)
+    return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+}
+
+function Replace-AnchoredBlock {
+    param(
+        [string]$TargetPath,
+        [string]$BlockText,
+        [string]$StartAnchor,
+        [string]$EndAnchor,
+        [string]$OtherAnchorPattern,
+        [bool]$IsJs
+    )
+    $cleanBlock = $BlockText.TrimEnd("`r", "`n")
+    if (-not (Test-Path -LiteralPath $TargetPath)) {
+        Write-Utf8NoBom -Path $TargetPath -Content ($cleanBlock + "`n")
+        return "created"
+    }
+
+    $raw = Read-Utf8Text -Path $TargetPath
+    $sIdx = $raw.IndexOf($StartAnchor, [System.StringComparison]::Ordinal)
+    $eIdx = if ($sIdx -ge 0) { $raw.IndexOf($EndAnchor, $sIdx, [System.StringComparison]::Ordinal) } else { -1 }
+
+    if ($sIdx -ge 0 -and $eIdx -ge 0) {
+        $afterEnd = $eIdx + $EndAnchor.Length
+        $next = $raw.Substring(0, $sIdx) + $cleanBlock + $raw.Substring($afterEnd)
+        if ($next -cne $raw) {
+            Write-Utf8NoBom -Path $TargetPath -Content $next
+            return "replaced-anchor"
+        }
+        return "unchanged-anchor"
+    }
+
+    $looksLegacyShelf = $false
+    if ($IsJs) {
+        $headLen = [Math]::Min($raw.Length, 4000)
+        $head = $raw.Substring(0, $headLen)
+        if ($head.Contains("Antigravity Shelf") -and $head.Contains("127.0.0.1:18766")) {
+            $looksLegacyShelf = $true
+        }
+    } else {
+        $headLen = [Math]::Min($raw.Length, 2000)
+        $head = $raw.Substring(0, $headLen)
+        if ($head.Contains("Antigravity Shelf") -or $head.Contains("#ag-shelf-root")) {
+            $looksLegacyShelf = $true
+        }
+    }
+
+    if ($looksLegacyShelf) {
+        $m = [regex]::Match($raw, $OtherAnchorPattern)
+        if ($m.Success) {
+            # Keep bytes from the next module anchor to EOF untouched
+            $tail = $raw.Substring($m.Index)
+            Write-Utf8NoBom -Path $TargetPath -Content ($cleanBlock + "`n`n" + $tail)
+            return "upgraded-legacy-kept-tail"
+        }
+        Write-Utf8NoBom -Path $TargetPath -Content ($cleanBlock + "`n")
+        return "upgraded-legacy-full"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        Write-Utf8NoBom -Path $TargetPath -Content ($cleanBlock + "`n")
+        return "wrote-empty"
+    }
+
+    Write-Utf8NoBom -Path $TargetPath -Content ($cleanBlock + "`n`n" + $raw)
+    return "prepended"
 }
 
 $dstJs = Join-Path $codexUserDir "custom.js"
@@ -14,24 +93,40 @@ $dstCss = Join-Path $codexUserDir "custom.css"
 $bakJs = Join-Path $codexUserDir "custom.js.before-shelf"
 $bakCss = Join-Path $codexUserDir "custom.css.before-shelf"
 
-if ((Test-Path $dstJs) -and (-not (Test-Path $bakJs))) {
-    Copy-Item $dstJs $bakJs -Force
+if ((Test-Path -LiteralPath $dstJs) -and (-not (Test-Path -LiteralPath $bakJs))) {
+    Copy-Item -LiteralPath $dstJs -Destination $bakJs -Force
 }
-if ((Test-Path $dstCss) -and (-not (Test-Path $bakCss))) {
-    Copy-Item $dstCss $bakCss -Force
+if ((Test-Path -LiteralPath $dstCss) -and (-not (Test-Path -LiteralPath $bakCss))) {
+    Copy-Item -LiteralPath $dstCss -Destination $bakCss -Force
 }
 
-Copy-Item (Join-Path $repoRoot "src\shelf.js") $dstJs -Force
-Copy-Item (Join-Path $repoRoot "src\shelf.css") $dstCss -Force
+$shelfJs = Read-Utf8Text -Path (Join-Path $repoRoot "src\shelf.js")
+$shelfCss = Read-Utf8Text -Path (Join-Path $repoRoot "src\shelf.css")
+
+$jsMode = Replace-AnchoredBlock `
+    -TargetPath $dstJs `
+    -BlockText $shelfJs `
+    -StartAnchor "// === ANTIGRAVITY-SHELF:START ===" `
+    -EndAnchor "// === ANTIGRAVITY-SHELF:END ===" `
+    -OtherAnchorPattern "// === ANTIGRAVITY-(?!SHELF:)[A-Z0-9_-]+:START ===" `
+    -IsJs $true
+
+$cssMode = Replace-AnchoredBlock `
+    -TargetPath $dstCss `
+    -BlockText $shelfCss `
+    -StartAnchor "/* === ANTIGRAVITY-SHELF:START === */" `
+    -EndAnchor "/* === ANTIGRAVITY-SHELF:END === */" `
+    -OtherAnchorPattern "/\* === ANTIGRAVITY-(?!SHELF:)[A-Z0-9_-]+:START === \*/" `
+    -IsJs $false
 
 New-Item -ItemType Directory -Force -Path (Join-Path $pluginDir "scripts"), (Join-Path $pluginDir "bridge"), (Join-Path $pluginDir "assets") | Out-Null
-Copy-Item (Join-Path $repoRoot "plugin\plugin.json") (Join-Path $pluginDir "plugin.json") -Force
-Copy-Item (Join-Path $repoRoot "plugin\hooks.json") (Join-Path $pluginDir "hooks.json") -Force
-Copy-Item (Join-Path $repoRoot "plugin\scripts\sync.mjs") (Join-Path $pluginDir "scripts\sync.mjs") -Force
-Copy-Item (Join-Path $repoRoot "bridge\server.mjs") (Join-Path $pluginDir "bridge\server.mjs") -Force
-Copy-Item (Join-Path $repoRoot "bridge\start-bridge.ps1") (Join-Path $pluginDir "bridge\start-bridge.ps1") -Force
-Copy-Item (Join-Path $repoRoot "assets\logo.svg") (Join-Path $pluginDir "assets\logo.svg") -Force
-'{"mcpServers":{}}' | Set-Content (Join-Path $pluginDir "mcp_config.json") -Encoding UTF8
+Copy-Item -LiteralPath (Join-Path $repoRoot "plugin\plugin.json") -Destination (Join-Path $pluginDir "plugin.json") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "plugin\hooks.json") -Destination (Join-Path $pluginDir "hooks.json") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "plugin\scripts\sync.mjs") -Destination (Join-Path $pluginDir "scripts\sync.mjs") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "bridge\server.mjs") -Destination (Join-Path $pluginDir "bridge\server.mjs") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "bridge\start-bridge.ps1") -Destination (Join-Path $pluginDir "bridge\start-bridge.ps1") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "assets\logo.svg") -Destination (Join-Path $pluginDir "assets\logo.svg") -Force
+Write-Utf8NoBom -Path (Join-Path $pluginDir "mcp_config.json") -Content "{`"mcpServers`":{}}`n"
 
-Write-Output "Antigravity Shelf installed. Hot-reload takes ~2.5s."
+Write-Output "Antigravity Shelf installed (js=$jsMode, css=$cssMode). Hot-reload takes ~2.5s."
 Write-Output "Optional bridge: powershell -NoProfile -ExecutionPolicy Bypass -File `"$pluginDir\bridge\start-bridge.ps1`""

@@ -1,3 +1,4 @@
+/* === ANTIGRAVITY-SHELF:START === */
 /* Antigravity Shelf - Refined Linear / Arc / WorkBuddy Aesthetic (Hot-Reloaded) */
 
 #ag-shelf-root {
@@ -92,6 +93,23 @@ html[data-ag-theme-mode="dark"] .ag-shelf-search-wrap:focus-within {
   background: rgba(127, 127, 127, 0.1);
   border: 1px solid rgba(127, 127, 127, 0.14);
   pointer-events: none;
+}
+
+/* 顶栏离线微点提示（在线时隐藏） */
+.ag-shelf-bridge-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.18);
+  flex-shrink: 0;
+  cursor: pointer;
+  margin: 0 1px;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.ag-shelf-bridge-dot:hover {
+  transform: scale(1.2);
 }
 
 .ag-shelf-icon-btn {
@@ -247,10 +265,14 @@ html[data-ag-theme-mode="dark"] .ag-shelf-pill.active {
 
 .ag-shelf-bridge-hint {
   font-size: 10.5px;
-  color: #d97706;
+  color: #b45309;
   background: rgba(245, 158, 11, 0.1);
   border-radius: 6px;
   padding: 3px 7px;
+}
+
+html[data-ag-theme-mode="dark"] .ag-shelf-bridge-hint {
+  color: #fbbf24;
 }
 
 .ag-shelf-hl {
@@ -262,6 +284,75 @@ html[data-ag-theme-mode="dark"] .ag-shelf-pill.active {
 
 html[data-ag-theme-mode="dark"] .ag-shelf-hl {
   background: rgba(250, 204, 21, 0.22);
+}
+
+/* 搜索态扁平结果流 */
+.ag-shelf-search-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 5px;
+  font-size: 11px;
+  color: rgba(127, 127, 127, 0.78);
+}
+
+.ag-shelf-search-summary kbd {
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.1);
+  border: 1px solid rgba(127, 127, 127, 0.14);
+}
+
+.ag-shelf-search-item {
+  padding: 1px 0 4px;
+  margin-bottom: 2px;
+  border-radius: 9px;
+}
+
+.ag-shelf-search-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 10px 2px 12px;
+}
+
+.ag-shelf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: rgba(127, 127, 127, 0.9);
+  background: rgba(127, 127, 127, 0.08);
+  border: 1px solid rgba(127, 127, 127, 0.14);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-shelf-badge.is-ws {
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+}
+
+.ag-shelf-badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ag-shelf-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(127, 127, 127, 0.72);
+  line-height: 1.6;
 }
 
 /* 分区标题（最近 / 分组） */
@@ -297,6 +388,15 @@ html[data-ag-theme-mode="dark"] .ag-shelf-hl {
   transition: background 0.14s ease, box-shadow 0.14s ease;
 }
 
+.ag-shelf-row.is-subfolder {
+  height: 31px;
+  padding-left: 7px;
+}
+
+.ag-shelf-row.is-subfolder .ag-shelf-title {
+  font-size: 12.5px;
+}
+
 .ag-shelf-row:hover {
   background: rgba(127, 127, 127, 0.08);
 }
@@ -323,7 +423,7 @@ html[data-ag-theme-mode="dark"] .ag-shelf-row.selected {
 #ag-shelf-hover-card {
   position: fixed;
   z-index: 99997;
-  width: 268px;
+  width: 282px;
   max-width: calc(100vw - 24px);
   padding: 11px 13px;
   border-radius: 12px;
@@ -353,12 +453,49 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
   word-break: break-word;
 }
 
+.ag-shelf-hc-preview {
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: rgba(127, 127, 127, 0.92);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(127, 127, 127, 0.06);
+  word-break: break-word;
+}
+
 .ag-shelf-hc-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
   color: rgba(127, 127, 127, 0.88);
+}
+
+.ag-shelf-hc-ws {
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-shelf-hc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.ag-shelf-hc-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: rgba(127, 127, 127, 0.9);
+  background: rgba(127, 127, 127, 0.1);
 }
 
 .ag-shelf-row.kb-focus {
@@ -371,6 +508,11 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
   background: rgba(59, 130, 246, 0.08);
 }
 
+.ag-shelf-row.drag-nest {
+  background: rgba(59, 130, 246, 0.13);
+  outline: 1.5px solid rgba(59, 130, 246, 0.65);
+}
+
 .ag-shelf-row.drag-above {
   box-shadow: inset 0 2px 0 #3b82f6;
 }
@@ -379,7 +521,13 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
   box-shadow: inset 0 -2px 0 #3b82f6;
 }
 
-/* 展开文件夹下的子任务树引导线 */
+/* 二级子文件夹与子任务树引导线 */
+.ag-shelf-subfolders {
+  margin: 1px 0 2px 13px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(127, 127, 127, 0.16);
+}
+
 .ag-shelf-folder-children {
   margin: 1px 0 4px 15px;
   padding-left: 9px;
@@ -514,12 +662,15 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
 }
 
 .ag-shelf-hit-sub {
-  padding: 2px 10px 5px 10px;
+  padding: 1px 10px 4px 12px;
   font-size: 11px;
-  color: rgba(127, 127, 127, 0.8);
-  white-space: nowrap;
+  line-height: 1.45;
+  color: rgba(127, 127, 127, 0.82);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 /* macOS 磨砂玻璃浮层菜单与弹窗 */
@@ -531,12 +682,12 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
 #ag-shelf-popover {
   position: fixed;
   z-index: 99999;
-  min-width: 164px;
-  max-height: 320px;
+  min-width: 170px;
+  max-height: 340px;
   overflow-y: auto;
   padding: 5px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   color: var(--foreground, #181a1f);
@@ -547,7 +698,7 @@ html[data-ag-theme-mode="dark"] #ag-shelf-hover-card {
 }
 
 html[data-ag-theme-mode="dark"] #ag-shelf-popover {
-  background: rgba(31, 35, 42, 0.9);
+  background: rgba(31, 35, 42, 0.92);
   color: #e6edf3;
   border-color: rgba(255, 255, 255, 0.1);
 }
@@ -717,6 +868,7 @@ html[data-ag-theme-mode="dark"] .ag-shelf-modal {
   border: 1px solid rgba(127, 127, 127, 0.12);
   overflow-x: auto;
   font-size: 11.5px;
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
 }
 
 .ag-shelf-md code {
@@ -724,6 +876,7 @@ html[data-ag-theme-mode="dark"] .ag-shelf-modal {
   border-radius: 4px;
   background: rgba(127, 127, 127, 0.12);
   font-size: 11.5px;
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
 }
 
 .ag-shelf-toast {
@@ -740,3 +893,4 @@ html[data-ag-theme-mode="dark"] .ag-shelf-modal {
   font-size: 12px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
+/* === ANTIGRAVITY-SHELF:END === */

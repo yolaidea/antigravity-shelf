@@ -14,14 +14,5 @@
         "timeout": 15
       }
     ]
-  },
-  "antigravity-shelf-jump": {
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "node ./scripts/jump_hook.mjs",
-        "timeout": 5
-      }
-    ]
   }
 }
