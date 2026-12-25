@@ -20,16 +20,14 @@
   const DONE_DOT_TTL_MS = 3 * 60 * 1000;
   const OPTIMISTIC_TTL_MS = 25 * 1000;
 
-  // 统一 8 大默认分组（与后端 DEFAULT_CATEGORIES 严格一致）
+  // 统一默认分组（与后端 DEFAULT_CATEGORIES 严格一致；仅首次无数据时生效）
   const DEFAULT_FOLDERS = [
-    { id: 'fld_default_1', name: 'AI配置', color: '#3b82f6', parentId: null, collapsed: true, order: 0 },
-    { id: 'fld_default_2', name: '项目与MCP', color: '#8b5cf6', parentId: null, collapsed: true, order: 1 },
-    { id: 'fld_default_3', name: '外力系统', color: '#14b8a6', parentId: null, collapsed: true, order: 2 },
-    { id: 'fld_default_4', name: '网络与浏览器', color: '#06b6d4', parentId: null, collapsed: true, order: 3 },
-    { id: 'fld_default_5', name: '账号风控', color: '#f59e0b', parentId: null, collapsed: true, order: 4 },
-    { id: 'fld_default_6', name: '学习课程', color: '#10b981', parentId: null, collapsed: true, order: 5 },
-    { id: 'fld_default_7', name: '系统运维', color: '#64748b', parentId: null, collapsed: true, order: 6 },
-    { id: 'fld_default_8', name: '健身', color: '#ec4899', parentId: null, collapsed: true, order: 7 },
+    { id: 'fld_default_1', name: '工作项目', color: '#3b82f6', parentId: null, collapsed: true, order: 0 },
+    { id: 'fld_default_2', name: 'AI 配置', color: '#8b5cf6', parentId: null, collapsed: true, order: 1 },
+    { id: 'fld_default_3', name: '调研学习', color: '#10b981', parentId: null, collapsed: true, order: 2 },
+    { id: 'fld_default_4', name: '问题排查', color: '#f59e0b', parentId: null, collapsed: true, order: 3 },
+    { id: 'fld_default_5', name: '系统工具', color: '#64748b', parentId: null, collapsed: true, order: 4 },
+    { id: 'fld_default_6', name: '日常事务', color: '#06b6d4', parentId: null, collapsed: true, order: 5 },
   ];
 
   const ICONS = {

@@ -2,9 +2,21 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createShelfInjector } from './injector.mjs';
 
 const portArg = process.argv.find((a) => a.startsWith('--port='));
 const PORT = portArg ? Number(portArg.slice('--port='.length)) : 18766;
+const modeArg = process.argv.find((a) => a.startsWith('--mode='));
+const INJECT_MODE = modeArg ? modeArg.slice('--mode='.length) : process.env.SHELF_INJECT_MODE || 'auto';
+const i18nArg = process.argv.find((a) => a.startsWith('--i18n='));
+const I18N_MODE = i18nArg ? i18nArg.slice('--i18n='.length) : process.env.SHELF_I18N || 'on';
+const srcDirArg = process.argv.find((a) => a.startsWith('--src-dir='));
+const SERVER_DIR = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const SRC_DIR = srcDirArg
+  ? path.resolve(srcDirArg.slice('--src-dir='.length))
+  : fs.existsSync(path.resolve(SERVER_DIR, '..', 'src', 'shelf.js'))
+  ? path.resolve(SERVER_DIR, '..', 'src')
+  : path.resolve(SERVER_DIR, 'src');
 
 const DATA_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', 'antigravity-shelf');
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
@@ -27,14 +39,12 @@ try {
 }
 
 const DEFAULT_CATEGORIES = [
-  { name: 'AI配置', color: '#3b82f6' },
-  { name: '项目与MCP', color: '#8b5cf6' },
-  { name: '外力系统', color: '#14b8a6' },
-  { name: '网络与浏览器', color: '#06b6d4' },
-  { name: '账号风控', color: '#f59e0b' },
-  { name: '学习课程', color: '#10b981' },
-  { name: '系统运维', color: '#64748b' },
-  { name: '健身', color: '#ec4899' },
+  { name: '工作项目', color: '#3b82f6' },
+  { name: 'AI 配置', color: '#8b5cf6' },
+  { name: '调研学习', color: '#10b981' },
+  { name: '问题排查', color: '#f59e0b' },
+  { name: '系统工具', color: '#64748b' },
+  { name: '日常事务', color: '#06b6d4' },
 ];
 
 const FOLDER_PALETTE = ['#3b82f6', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981', '#ec4899', '#64748b'];
@@ -746,14 +756,30 @@ async function tryDirectDeleteConversation(convId) {
   return resp.ok;
 }
 
-function setCorsHeaders(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+const ALLOWED_CORS_PREFIXES = [
+  'http://127.0.0.1',
+  'https://127.0.0.1',
+  'http://localhost',
+  'https://localhost',
+  'vscode-file://',
+];
+
+function isAllowedCorsOrigin(origin) {
+  if (!origin || typeof origin !== 'string') return false;
+  return ALLOWED_CORS_PREFIXES.some((prefix) => origin.startsWith(prefix));
+}
+
+function setCorsHeaders(res, req) {
+  const origin = req?.headers?.origin;
+  if (origin && isAllowedCorsOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
 function sendJson(res, status, data) {
-  setCorsHeaders(res);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -786,10 +812,18 @@ function readJsonBody(req, maxBytes = 1024 * 1024) {
   });
 }
 
+const injector = createShelfInjector({ srcDir: SRC_DIR, requestedMode: INJECT_MODE, i18nMode: I18N_MODE });
+
 const server = http.createServer(async (req, res) => {
   try {
+    setCorsHeaders(res, req);
     if (req.method === 'OPTIONS') {
-      setCorsHeaders(res);
+      const origin = req.headers?.origin;
+      if (origin && !isAllowedCorsOrigin(origin)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
       res.writeHead(204);
       res.end();
       return;
@@ -799,7 +833,12 @@ const server = http.createServer(async (req, res) => {
     const pathname = url.pathname;
 
     if (req.method === 'GET' && pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, port: PORT, sqlite: Boolean(DatabaseSync && fs.existsSync(SUMMARIES_DB_PATH)) });
+      sendJson(res, 200, {
+        ok: true,
+        port: PORT,
+        sqlite: Boolean(DatabaseSync && fs.existsSync(SUMMARIES_DB_PATH)),
+        injector: injector.getStatus(),
+      });
       return;
     }
 
@@ -1170,5 +1209,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Antigravity Shelf Bridge listening at http://127.0.0.1:${PORT}`);
+  console.log(`Antigravity Shelf Bridge listening at http://127.0.0.1:${PORT} (mode=${INJECT_MODE})`);
+  injector.start();
 });

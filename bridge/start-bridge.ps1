@@ -1,5 +1,9 @@
 param(
-    [int]$Port = 18766
+    [int]$Port = 18766,
+    [ValidateSet("auto", "codex", "standalone")]
+    [string]$Mode = "auto",
+    [ValidateSet("on", "off")]
+    [string]$I18n = "on"
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,5 +26,5 @@ try {
     # Not running, start it
 }
 
-Write-Output "Starting Antigravity Shelf Bridge on http://127.0.0.1:$Port"
-node $serverFile "--port=$Port"
+Write-Output "Starting Antigravity Shelf Bridge on http://127.0.0.1:$Port (mode=$Mode, i18n=$I18n)"
+node $serverFile "--port=$Port" "--mode=$Mode" "--i18n=$I18n"

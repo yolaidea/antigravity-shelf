@@ -34,7 +34,11 @@
 
 ## 30 秒快速安装（Windows / PowerShell）
 
-**前置条件**：已安装并启用 [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme)（确保 `user/config.json` 中 `customJs` 与 `customCss` 为 `true`）。
+**v1.2.0 起支持双模架构**，不再强制依赖 `antigravity-codex-theme`：
+
+- **`auto`（默认）**：检测到已启用 `codex-theme` 时自动走宿主锚点热注入并休眠独立注入器；未安装时自动切换为独立 CDP 模式。
+- **`codex`**：复用 [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme) 的 `custom.js` / `custom.css` 锚点注入（约 2.5 秒热生效，无需重启）。
+- **`standalone`**：无需 `codex-theme`，由本地伴随桥接通过 Node.js 22+ 原生 WebSocket 直连 Antigravity CDP 注入侧栏，并**可选内置中文汉化词典**（零改 `app.asar`，可用 `--i18n=off` 关闭）。
 
 ```powershell
 git clone https://github.com/yolaidea/antigravity-shelf.git
@@ -42,13 +46,19 @@ cd antigravity-shelf
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-安装后约 **2.5 秒** 自动热生效，无需重启 Antigravity。点击右上角列表小图标可随时临时切回原生列表。
-
-### 可选：启动本地伴随桥接（解锁 `brain/*.md` 全文检索与磁盘双向同步）
+也可显式指定模式：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.gemini\config\plugins\antigravity-shelf\bridge\start-bridge.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Mode standalone
 ```
+
+### 启动本地伴随桥接（独立模式必开；Codex 模式可选，用于 `brain/*.md` 全文检索与磁盘双向同步）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.gemini\config\plugins\antigravity-shelf\bridge\start-bridge.ps1" -Mode auto -I18n on
+```
+
+> **提示**：独立模式（`standalone`）需要 Antigravity 开启 CDP 调试端口（例如以 `--remote-debugging-port=9222` 启动）及 Node.js 22+。本工具不会修改系统快捷方式，也不会强制重启您的客户端。
 
 ## 一键回滚卸载
 
@@ -60,7 +70,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 - **删除保护**：所有删除对话操作均强制弹出二次确认框并校验 `confirmed: true`，防止误删。
 - **零凭证落盘**：不落盘存储、不记录任何明文 CSRF Token 或 API Key（仅在运行时按需从环境变量读取）。
+- **CORS 白名单**：本地桥接仅允许 `127.0.0.1`、`localhost` 与 `vscode-file://` 来源访问，拒绝非法跨域请求（`403`）。
 - **锚点块安全安装 & 自动备份**：`install.ps1` / `uninstall.ps1` 仅替换 `ANTIGRAVITY-SHELF:START/END` 锚点区间，不覆盖 `custom.js` 中的其他模块，并自动备份原文件为 `.before-shelf`。
+
+## 致谢
+
+- 内置运行时中文汉化词典（`assets/i18n/zh-CN.json`）复用自 [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme)（MIT 协议，完整声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)）。
 
 ## License
 

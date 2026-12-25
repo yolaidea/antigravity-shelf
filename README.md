@@ -34,7 +34,11 @@ Once you use Antigravity every day, your left sidebar turns into an endless flat
 
 ## Quick Start (Windows / PowerShell)
 
-**Prerequisite**: [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme) installed with `customJs: true` and `customCss: true` in `user/config.json`.
+**Starting with v1.2.0, Antigravity Shelf supports Dual Mode** — `antigravity-codex-theme` is no longer strictly required:
+
+- **`auto` (default)**: Detects an active `codex-theme` install and uses its anchored hot-reload (sleeping the standalone injector); otherwise falls back to standalone CDP injection.
+- **`codex`**: Injects into [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme)'s `custom.js` / `custom.css` (~2.5s hot-reload, no restart needed).
+- **`standalone`**: Zero `codex-theme` dependency. The local bridge connects to Antigravity's CDP port via Node.js 22+ built-in WebSocket and also bundles an **optional Chinese localization dictionary** (zero `app.asar` patch; disable with `--i18n=off`).
 
 ```powershell
 git clone https://github.com/yolaidea/antigravity-shelf.git
@@ -42,13 +46,19 @@ cd antigravity-shelf
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Hot-reloads into Antigravity in **~2.5 seconds** — no restart required. Click the top-right list icon anytime to toggle back to the native list.
-
-### Optional: Local Bridge (Full-Text `brain/*.md` Search & Disk Sync)
+Or pick a mode explicitly:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.gemini\config\plugins\antigravity-shelf\bridge\start-bridge.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Mode standalone
 ```
+
+### Start the Local Bridge (required for standalone mode; optional in codex mode for `brain/*.md` search & disk sync)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.gemini\config\plugins\antigravity-shelf\bridge\start-bridge.ps1" -Mode auto -I18n on
+```
+
+> **Note**: Standalone mode requires Antigravity launched with a CDP debug port (e.g. `--remote-debugging-port=9222`) and Node.js 22+. The installer does not modify system shortcuts or force-restart your client.
 
 ## Uninstall
 
@@ -60,7 +70,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 - **Delete Protection**: Every chat deletion enforces a confirmation dialog (`confirmed: true`) to prevent accidents.
 - **Zero Credential Storage**: Never stores or logs plaintext CSRF tokens or API keys on disk (runtime tokens are read only from environment variables when needed).
+- **CORS Allowlist**: The local bridge accepts only `127.0.0.1`, `localhost`, and `vscode-file://` origins, rejecting disallowed cross-origin preflight requests with `403`.
 - **Anchored Block Install & Automatic Backup**: `install.ps1` / `uninstall.ps1` update only the `ANTIGRAVITY-SHELF:START/END` block without overwriting other custom modules, and back up original `custom.js` and `custom.css` as `.before-shelf`.
+
+## Credits
+
+- The bundled runtime Chinese localization dictionary (`assets/i18n/zh-CN.json`) is redistributed from [antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme) under the MIT License. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## License
 

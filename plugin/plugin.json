@@ -1,7 +1,7 @@
 {
   "name": "antigravity-shelf",
   "displayName": "Antigravity Shelf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Bookmark-style task shelf for Antigravity: organize conversations into folders, search titles and brain artifacts, create tasks, jump or cite context without covering the composer.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

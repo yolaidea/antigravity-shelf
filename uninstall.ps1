@@ -40,14 +40,18 @@ function Remove-AnchoredBlock {
     return "removed"
 }
 
-$jsMode = Remove-AnchoredBlock `
-    -TargetPath $dstJs `
-    -StartAnchor "// === ANTIGRAVITY-SHELF:START ===" `
-    -EndAnchor "// === ANTIGRAVITY-SHELF:END ==="
+if (Test-Path -LiteralPath $codexUserDir) {
+    $jsMode = Remove-AnchoredBlock `
+        -TargetPath $dstJs `
+        -StartAnchor "// === ANTIGRAVITY-SHELF:START ===" `
+        -EndAnchor "// === ANTIGRAVITY-SHELF:END ==="
 
-$cssMode = Remove-AnchoredBlock `
-    -TargetPath $dstCss `
-    -StartAnchor "/* === ANTIGRAVITY-SHELF:START === */" `
-    -EndAnchor "/* === ANTIGRAVITY-SHELF:END === */"
+    $cssMode = Remove-AnchoredBlock `
+        -TargetPath $dstCss `
+        -StartAnchor "/* === ANTIGRAVITY-SHELF:START === */" `
+        -EndAnchor "/* === ANTIGRAVITY-SHELF:END === */"
 
-Write-Output "Antigravity Shelf uninstalled (js=$jsMode, css=$cssMode). Other modules and bookmarks data are preserved."
+    Write-Output "Antigravity Shelf uninstalled (codex js=$jsMode, css=$cssMode). Other modules and bookmarks data are preserved."
+} else {
+    Write-Output "No codex-theme directory found; skipped anchored block removal. Stop the bridge process if running in standalone mode. Bookmarks data is preserved."
+}
